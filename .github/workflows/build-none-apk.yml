@@ -1,0 +1,113 @@
+name: Build GitHub (None) APK from Source
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit SHA, branch, or tag in AChep/keyguard-app to build"
+        required: true
+        default: "43d7362674ac740609bd158e593358988e90d449"
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-none:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Check out AChep/keyguard-app
+        uses: actions/checkout@v4
+        with:
+          repository: AChep/keyguard-app
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup_gradle
+        with:
+          cache: disabled
+
+      - uses: ./.github/actions/setup_android_ndk
+
+      - name: Setup Rust toolchain
+        uses: ./.github/actions/setup_rust
+        with:
+          targets: "aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android"
+
+      - uses: ./.github/actions/prefetch_native
+        with:
+          profile: android
+
+      - name: Prepare signing keystore and build config
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD || 'android' }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'keyguard' }}
+          KEY_PASS: ${{ secrets.KEY_PASSWORD || 'android' }}
+        run: |
+          set -euo pipefail
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > androidApp/keyguard-release.keystore
+            echo "Using repository signing keystore secret."
+          else
+            keytool -genkeypair -v \
+              -keystore androidApp/keyguard-release.keystore \
+              -alias "$KEY_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" \
+              -keypass "$KEY_PASS" \
+              -dname "CN=Keyguard Local, O=Void-0028, C=US"
+            echo "Generated temporary signing keystore."
+          fi
+
+          cat > androidApp/keyguard-release.properties <<EOF
+          storeFile=keyguard-release.keystore
+          storePassword=${KS_PASS}
+          keyAlias=${KEY_ALIAS}
+          keyPassword=${KEY_PASS}
+          EOF
+
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          {
+            echo ""
+            echo "versionRef=${SHORT_SHA}"
+            echo "buildkonfig.flavor=release"
+          } >> gradle.properties
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_ENV"
+
+      - uses: ./.github/actions/build_android_licenses
+        with:
+          build-flavor: "None"
+
+      - name: Build noneRelease APK
+        run: >-
+          ./gradlew
+          :androidApp:assembleNoneRelease
+          -Pkeyguard.nativeCargo.cargoOffline=true
+
+      - name: Verify native bundle
+        run: >-
+          python scripts/verify_native_bundle.py android
+          androidApp/build/outputs/apk/none/release/androidApp-none-release.apk
+
+      - name: Publish APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          APK_SRC="androidApp/build/outputs/apk/none/release/androidApp-none-release.apk"
+          OUT_APK="keyguard-none-${short_sha}.apk"
+          cp "$APK_SRC" "$OUT_APK"
+          TAG="none-${short_sha}"
+          TITLE="Keyguard GitHub (None) APK (${short_sha})"
+          NOTES="Built from source from [AChep/keyguard-app@${short_sha}](https://github.com/AChep/keyguard-app/commit/${short_sha}) using the official \`none\` flavor (\`:androidApp:assembleNoneRelease\`, no Google Play Billing)."
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$OUT_APK" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" "$OUT_APK" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$TITLE" \
+              --notes "$NOTES"
+          fi

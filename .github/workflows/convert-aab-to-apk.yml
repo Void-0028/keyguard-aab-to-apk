@@ -78,10 +78,12 @@ jobs:
           cp "$AAB_FILE" work/app.aab
 
       - name: Download latest bundletool
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          BT_URL=$(curl -fsSL https://api.github.com/repos/google/bundletool/releases/latest \
-            | jq -r '.assets[] | select(.name | test("bundletool-all-.*\\.jar$")) | .browser_download_url' | head -n1)
+          BT_URL=$(gh api repos/google/bundletool/releases/latest \
+            --jq '.assets[] | select(.name | test("bundletool-all-.*\\.jar$")) | .browser_download_url' | head -n1)
           echo "Downloading $BT_URL"
           curl -fsSL -o work/bundletool.jar "$BT_URL"
 

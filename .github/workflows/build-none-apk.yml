@@ -62,10 +62,9 @@ jobs:
           fi
 
           cat > androidApp/keyguard-release.properties <<EOF
-          storeFile=keyguard-release.keystore
-          storePassword=${KS_PASS}
-          keyAlias=${KEY_ALIAS}
-          keyPassword=${KEY_PASS}
+          key_alias=${KEY_ALIAS}
+          password_store=${KEY_PASS}
+          password_key=${KS_PASS}
           EOF
 
           cat > androidApp/google-services.json <<'EOF'

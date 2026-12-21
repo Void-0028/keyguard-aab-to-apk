@@ -145,10 +145,11 @@ jobs:
           TITLE="Keyguard Universal APK (${RUN_SHA})"
           NOTES="Converted \`${ARTIFACT_NAME}\` from [${SRC_REPO} run #${RUN_ID}](https://github.com/${SRC_REPO}/actions/runs/${RUN_ID}) to an installable universal APK using \`bundletool\`."
 
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$apk_path" --clobber
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$apk_path" --repo "$GITHUB_REPOSITORY" --clobber
           else
             gh release create "$TAG" "$apk_path" \
+              --repo "$GITHUB_REPOSITORY" \
               --title "$TITLE" \
               --notes "$NOTES"
           fi
